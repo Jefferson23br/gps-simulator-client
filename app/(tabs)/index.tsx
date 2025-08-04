@@ -13,7 +13,7 @@ interface Coordinate { latitude: number; longitude: number; }
 const API_URL = 'https://simulador-gps-backend.onrender.com/simulate-route';
 
 export default function App() {
-  const [origin, setOrigin] = useState('Ribeirão Shopping, Ribeirão Preto, SP');
+  const [origin, setOrigin] = useState('Rua Bernadino de Campos, 511, Centro, Ribeirão Preto, SP');
   const [destination, setDestination] = useState('Bosque Municipal, Ribeirão Preto, SP');
   const [speed, setSpeed] = useState('80');
 
@@ -25,7 +25,6 @@ export default function App() {
   const [simulationStep, setSimulationStep] = useState(0);
   const intervalRef = useRef<number | null>(null);
 
-  // Pede permissão de localização ao iniciar o app
   useEffect(() => {
     Location.requestForegroundPermissionsAsync().then(({ status }) => {
       if (status !== 'granted') {
@@ -33,20 +32,15 @@ export default function App() {
       }
     });
 
-    // Garante que o intervalo seja limpo quando o app for fechado
     return () => {
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-      }
-      // Garante que o mock seja desativado ao sair
-      Location.stopLocationUpdatesAsync('FAKE_GPS_TASK').catch(() => {});
+      if (intervalRef.current) clearInterval(intervalRef.current);
+      // stopMockingAsync removido do cleanup para evitar erro no build
     };
   }, []);
 
   const handleStartSimulation = async () => {
-    if (isSimulating) {
-      stopGpsSimulation();
-    }
+    if (isSimulating) stopGpsSimulation();
+    
     setLoading(true);
     setResult(null);
     setRouteCoordinates([]);
@@ -64,36 +58,43 @@ export default function App() {
     }
   };
   
-  // --- CORREÇÃO FINAL DA LÓGICA DE SIMULAÇÃO ---
   const startGpsSimulation = async () => {
     if (routeCoordinates.length === 0) return;
 
-    // A API correta não requer um "start" ou "enable" separado.
-    // Apenas começamos a enviar os pontos.
-    setIsSimulating(true);
-    setSimulationStep(0);
+    try {
+      const locAny = Location as any; // Casting para evitar erro de tipo
+      if (locAny.enableNetworkProviderAsync) {
+        await locAny.enableNetworkProviderAsync();
+      }
+      setIsSimulating(true);
+      setSimulationStep(0);
 
-    intervalRef.current = setInterval(() => {
-      setSimulationStep((currentStep) => {
-        const nextStep = currentStep + 1;
-        
-        if (nextStep >= routeCoordinates.length) {
-          stopGpsSimulation();
-          return currentStep;
-        }
-        
-        const newLocation = routeCoordinates[nextStep];
-        
-        // A API correta e atual para definir uma localização fictícia é esta:
-        Location.installWebGeolocationPolyfill();
-        Location.getCurrentPositionAsync({
-            // Fornecer a localização fictícia aqui
-            mock: [newLocation] 
+      intervalRef.current = setInterval(() => {
+        setSimulationStep((currentStep: number) => {
+          const nextStep = currentStep + 1;
+          if (nextStep >= routeCoordinates.length) {
+            stopGpsSimulation();
+            return currentStep;
+          }
+          
+          const newLocation = routeCoordinates[nextStep];
+          
+          if (locAny.setMockedLocationsAsync) {
+            locAny.setMockedLocationsAsync([{
+              coords: newLocation,
+              timestamp: Date.now()
+            }]);
+          } else {
+            Alert.alert("Função não suportada", "A simulação de GPS não é suportada nesta versão do Expo Go. Considere criar um 'development client'.");
+            stopGpsSimulation();
+          }
+          
+          return nextStep;
         });
-
-        return nextStep;
-      });
-    }, 1000); // Atualiza a cada 1 segundo
+      }, 1000);
+    } catch (e: any) {
+      Alert.alert("Erro ao Iniciar Simulação", "Verifique se este app está definido como o 'app de local fictício' nas Opções do Desenvolvedor. Erro: " + e.message);
+    }
   };
 
   const stopGpsSimulation = () => {
@@ -102,7 +103,11 @@ export default function App() {
       intervalRef.current = null;
     }
     setIsSimulating(false);
-    // Não há uma função 'stop' separada na nova API, parar o intervalo é suficiente.
+
+    const locAny = Location as any; // Casting para evitar erro de tipo
+    if (locAny.stopMockingAsync) {
+      locAny.stopMockingAsync();
+    }
   };
 
   return (
@@ -139,7 +144,7 @@ export default function App() {
         </View>
       )}
       {routeCoordinates.length > 0 && (
-         <MapView
+        <MapView
           style={styles.map}
           initialRegion={{
             latitude: routeCoordinates[0].latitude,
@@ -158,13 +163,13 @@ export default function App() {
 
 // Estilos
 const styles = StyleSheet.create({
-    simulationContainer: { width: '100%', marginTop: 15, padding: 10, backgroundColor: '#fff', borderRadius: 8, borderColor: '#ddd', borderWidth: 1, alignItems: 'center' },
-    statusText: { fontSize: 16, marginBottom: 10, fontWeight: 'bold' },
-    container: { flexGrow: 1, backgroundColor: '#f5f5f5', alignItems: 'center', justifyContent: 'center', padding: 20 },
-    title: { fontSize: 24, fontWeight: 'bold', marginBottom: 20 },
-    input: { width: '100%', height: 50, borderColor: '#ccc', borderWidth: 1, borderRadius: 8, paddingHorizontal: 10, marginBottom: 15, backgroundColor: '#fff' },
-    resultContainer: { marginTop: 20, padding: 10, width: '100%', backgroundColor: '#e8f5e9', borderColor: '#a5d6a7', borderWidth: 1, borderRadius: 8 },
-    resultText: { fontSize: 16, color: '#2e7d32', textAlign: 'center' },
-    errorText: { fontSize: 16, color: 'red' },
-    map: { width: '100%', height: 400, marginTop: 20, borderRadius: 8 },
+  simulationContainer: { width: '100%', marginTop: 15, padding: 10, backgroundColor: '#fff', borderRadius: 8, borderColor: '#ddd', borderWidth: 1, alignItems: 'center' },
+  statusText: { fontSize: 16, marginBottom: 10, fontWeight: 'bold' },
+  container: { flexGrow: 1, backgroundColor: '#f5f5f5', alignItems: 'center', justifyContent: 'center', padding: 20 },
+  title: { fontSize: 24, fontWeight: 'bold', marginBottom: 20 },
+  input: { width: '100%', height: 50, borderColor: '#ccc', borderWidth: 1, borderRadius: 8, paddingHorizontal: 10, marginBottom: 15, backgroundColor: '#fff' },
+  resultContainer: { marginTop: 20, padding: 10, width: '100%', backgroundColor: '#e8f5e9', borderColor: '#a5d6a7', borderWidth: 1, borderRadius: 8 },
+  resultText: { fontSize: 16, color: '#2e7d32', textAlign: 'center' },
+  errorText: { fontSize: 16, color: 'red' },
+  map: { width: '100%', height: 400, marginTop: 20, borderRadius: 8 },
 });
