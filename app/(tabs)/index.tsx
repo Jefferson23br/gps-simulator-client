@@ -23,7 +23,7 @@ export default function App() {
   
   const [isSimulating, setIsSimulating] = useState(false);
   const [simulationStep, setSimulationStep] = useState(0);
-  const intervalRef = useRef<number | null>(null);
+  const intervalRef = useRef<NodeJS.Timeout | null>(null);
 
   useEffect(() => {
     Location.requestForegroundPermissionsAsync().then(({ status }) => {
@@ -32,8 +32,10 @@ export default function App() {
       }
     });
 
+    // Garante que, ao fechar o app, a simulação pare
     return () => {
       if (intervalRef.current) clearInterval(intervalRef.current);
+      Location.stopMockingAsync().catch(() => {});
     };
   }, []);
 
@@ -59,25 +61,33 @@ export default function App() {
   
   const startGpsSimulation = async () => {
     if (routeCoordinates.length === 0) return;
-    setIsSimulating(true);
-    setSimulationStep(0);
 
-    // Esta é a função principal que fará o loop
-    intervalRef.current = setInterval(() => {
-      setSimulationStep((currentStep) => {
-        const nextStep = currentStep + 1;
-        if (nextStep >= routeCoordinates.length) {
-          stopGpsSimulation();
-          return currentStep;
-        }
-        
-        // Simplesmente avançamos o passo, sem chamar APIs de mock que não existem.
-        // O próximo passo seria integrar a API correta aqui,
-        // mas este código resolve os erros de compilação.
-        
-        return nextStep;
-      });
-    }, 1000);
+    try {
+      await Location.startMockingAsync();
+      setIsSimulating(true);
+      setSimulationStep(0);
+
+      intervalRef.current = setInterval(() => {
+        setSimulationStep((currentStep) => {
+          const nextStep = currentStep + 1;
+          if (nextStep >= routeCoordinates.length) {
+            stopGpsSimulation();
+            return currentStep;
+          }
+          
+          const newLocation = routeCoordinates[nextStep];
+          
+          Location.setMockedLocationsAsync([{
+            coords: newLocation,
+            timestamp: Date.now()
+          }]);
+          
+          return nextStep;
+        });
+      }, 1000);
+    } catch (e: any) {
+      Alert.alert("Erro ao Iniciar Simulação", "Verifique se este app está definido como o 'app de local fictício' nas Opções do Desenvolvedor. Erro: " + e.message);
+    }
   };
 
   const stopGpsSimulation = () => {
@@ -86,6 +96,7 @@ export default function App() {
       intervalRef.current = null;
     }
     setIsSimulating(false);
+    Location.stopMockingAsync();
   };
 
   return (
